@@ -1,6 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Image, ImageBackground, Alert } from 'react-native';
+import {
+  View, Text, TextInput, TouchableOpacity, StyleSheet, Image,
+  ImageBackground, Alert, Keyboard, TouchableWithoutFeedback,
+  KeyboardAvoidingView, Platform, ScrollView, Dimensions
+} from 'react-native';
 import * as SQLite from 'expo-sqlite';
+
+// Configurações de Tela Responsiva
+const { width, height } = Dimensions.get('window');
+const isShortScreen = height < 700;
 
 const db = SQLite.openDatabaseSync('gasanalysis.db');
 
@@ -17,24 +25,6 @@ export default function App() {
   const [modelo, setModelo] = useState('');
   const [ano, setAno] = useState('');
   const [km, setKm] = useState('');
-  const salvarPerfilCarro = async () => {
-    if (!marca || !modelo || !ano || !km) {
-      Alert.alert("Atenção", "Por favor, preencha todos os dados do veiculo.");
-      return;
-    }
-
-    try {
-      await db.runAsync(
-        'UPDATE usuarios SET marca = ?, modelo = ?, ano = ?, km = ? WHERE email = ?',
-        [marca, modelo, ano, km, email]
-      );
-      Alert.alert("Sucesso", "Perfil do veiculo configurado!");
-
-    } catch (error) {
-      console.log("Erro ao salvar perfil do carro:", error);
-      Alert.alert("Erro", "Não foi possivel salvar os dados.");
-    }
-  };
 
   useEffect(() => {
     const setup = async () => {
@@ -51,30 +41,15 @@ export default function App() {
             ano TEXT,
             km TEXT
           );
-
-          CREATE TABLE IF NOT EXISTS status_tanque (
-          id INTEGER PRIMARY KEY,
-          usuario_email TEXT,
-          litros_gasolina REAL,
-          litros_alcool REAL,
-          km_ultimo_abastecimento INTEGER
-          );
         `);
-        console.log("Tabela de usuario pronta!");
       } catch (error) {
         console.log("Erro ao criar tabela:", error);
       }
     };
     setup();
-
-    const timer = setTimeout(() => {
-      setCarregando(false);
-    }, 3000);
-
-    return () => clearTimeout(timer);
+    setTimeout(() => setCarregando(false), 3000);
   }, []);
 
-  // Login
   const realizarLogin = async () => {
     if (!email || !senha) {
       Alert.alert("Erro", "Preencha todos os campos!");
@@ -85,572 +60,226 @@ export default function App() {
         'SELECT * FROM usuarios WHERE email = ? AND senha = ?',
         [email, senha]
       );
-
       if (usuario) {
-        // AJUSTE: Preenche os dados do carro para o Dashboard não ficar vazio
         setMarca(usuario.marca || '');
         setModelo(usuario.modelo || '');
         setAno(usuario.ano || '');
         setKm(usuario.km || '');
-
-        Alert.alert("Sucesso", "Bem-vindo!");
-
-        if (usuario.marca) {
-          setTela('dashboard');
-        } else {
-          setTela('perfilCarro');
-        }
+        usuario.marca ? setTela('dashboard') : setTela('perfilCarro');
       } else {
-        Alert.alert("Erro", "E-mail ou senha não encontrados.");
+        Alert.alert("Erro", "E-mail ou senha inválidos.");
       }
-    } catch (error) {
-      console.log("Erro no login:", error);
-    }
+    } catch (error) { console.log(error); }
   };
 
-  // Registro
   const salvarNovoUsuario = async () => {
-    if (!email || !senha) {
-      Alert.alert("Erro", "E-mail e senha são obrigatorios!");
-      return;
-    }
     try {
-      await db.runAsync(
-        'INSERT INTO usuarios (email, senha, telefone) VALUES (?, ?, ?)',
-        [email, senha, telefone]);
-
-      Alert.alert("Sucesso", "Usuário registrado! Agora faça login.");
-
-      setEmail('');
-      setSenha('');
-      setTelefone('');
-
+      await db.runAsync('INSERT INTO usuarios (email, senha, telefone) VALUES (?, ?, ?)', [email, senha, telefone]);
+      Alert.alert("Sucesso", "Conta criada!");
       setTela('login');
-
-    } catch (error) {
-      console.log("Erro ao salvar", error);
-      Alert.alert("Erro", "Não foi possivel cadastrar. Verifique se o email já existe");
-    }
+    } catch (error) { Alert.alert("Erro", "E-mail já cadastrado."); }
   };
 
-
-  const chamarIAAnalise = async (litrosG, litrosA, kmCarro, anoCarro) => {
-    // 1. A IA recebe os dados "crus"
-    console.log("IA Processando dados do veículo...");
-
-    // 2. Base de Conhecimento da IA (Simulação de LLM)
-    // A IA sabe que motores flex antes de 2012 perdem mais compressão
-    let fatorIA = 1.0;
-
-    if (parseInt(anoCarro) < 2012) {
-      fatorIA -= 0.08; // IA detectou tecnologia de injeção antiga
-    }
-
-    if (kmCarro > 150000) {
-      fatorIA -= 0.12; // IA detectou alta probabilidade de carbonização
-    }
-
-    // 3. A IA calcula a "Densidade Energética" da mistura
-    // Gasolina tem mais energia por litro que o Álcool
-    const proporcaoAlcool = litrosA / (litrosG + litrosA || 1);
-
-    // A IA ajusta: quanto mais álcool em motor velho, menor a eficiência relativa
-    if (proporcaoAlcool > 0.7 && parseInt(anoCarro) < 2010) {
-      fatorIA -= 0.05;
-    }
-
-    return fatorIA;
+  const salvarPerfilCarro = async () => {
+    try {
+      await db.runAsync('UPDATE usuarios SET marca = ?, modelo = ?, ano = ?, km = ? WHERE email = ?', [marca, modelo, ano, km, email]);
+      setTela('dashboard');
+    } catch (error) { Alert.alert("Erro", "Falha ao salvar."); }
   };
 
-const consultarIAAutomotiva = async (g, a, kmCarro, marcaCarro, modeloCarro, anoCarro) => {
-    const API_KEY = "AIzaSyBMM5QhOBhwk_zFHFS59d2R8_J9NWIILGQ";
-    
-    // URL ATUALIZADA PARA O GEMINI 3 FLASH PREVIEW
+  const consultarIAAutomotiva = async (g, a, kmCarro, marcaCarro, modeloCarro, anoCarro) => {
+    const API_KEY = "";
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${API_KEY}`;
-
-    const promptText = `Atue como engenheiro mecanico. Carro: ${marcaCarro} ${modeloCarro} ${anoCarro}, KM: ${kmCarro}. 
-    Combustivel: ${g}L gasolina e ${a}L alcool. 
-    Calcule a autonomia total em KM. Responda apenas o numero.`;
+    const promptText = `Engenheiro mecanico. Carro: ${marcaCarro} ${modeloCarro} ${anoCarro}, KM: ${kmCarro}. Mistura: ${g}L gasolina e ${a}L alcool. Responda APENAS o número total de KM estimado.`;
 
     try {
-      setAutonomiaIA("..."); 
-      
+      setAutonomiaIA("...");
       const resposta = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: promptText }] }]
-        })
+        body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] })
       });
-
       const data = await resposta.json();
-
-      console.log("Resposta do Gemini 3:", JSON.stringify(data));
-
-      if (data && data.candidates && data.candidates[0].content) {
-        const textoIA = data.candidates[0].content.parts[0].text;
-        const kmEstimado = textoIA.replace(/\D/g, ""); 
-        
+      if (data.candidates) {
+        const kmEstimado = data.candidates[0].content.parts[0].text.replace(/\D/g, "");
         setAutonomiaIA(kmEstimado || "0");
-        Alert.alert("GasAnalysis IA", `O Gemini 3 Flash estimou: ${kmEstimado} KM`);
-      } else {
-        // Se ainda der erro, o log vai nos dizer se o nome mudou um detalhe
-        console.log("Erro Retornado:", data.error ? data.error.message : "Desconhecido");
-        setAutonomiaIA("Erro");
       }
-
-    } catch (error) {
-      console.error("Erro na conexão:", error);
-      Alert.alert("Erro", "Falha de conexão com o Gemini 3.");
-    }
+    } catch (error) { setAutonomiaIA("Err"); }
   };
 
-
-  const registrarAbastecimento = async (novosLitrosAlcool, novosLitrosGasolina, kmAtual) => {
-    // Convertendo inputs de texto para números para evitar erros de cálculo
-    const litrosG = parseFloat(novosLitrosGasolina) || 0;
-    const litrosA = parseFloat(novosLitrosAlcool) || 0;
-    const kmNum = parseInt(kmAtual) || 0;
-
-    // Simulação de Inteligência de Motor (Fatores de Correção)
-    let eficienciaBase = 1.0;
-    if (parseInt(ano) < 2012) eficienciaBase -= 0.05; // Motores antigos perdem 5%
-    if (kmNum > 100000) eficienciaBase -= 0.07;      // Alta quilometragem perde 7%
-
-    // Médias de rendimento (que a IA poderia ajustar conforme o modelo)
-    const autonomiaGasolina = litrosG * 12 * eficienciaBase;
-    const autonomiaAlcool = litrosA * 8.5 * eficienciaBase;
-
-    const autonomiaTotal = autonomiaGasolina + autonomiaAlcool;
-
-    try {
-      // Atualiza o hodômetro no banco de dados
-      await db.runAsync(
-        'UPDATE usuarios SET km = ? WHERE email = ?',
-        [kmAtual, email]
-      );
-
-      // ATUALIZA O ESTADO: Isso faz o número no meio do círculo mudar na hora!
-      setAutonomiaIA(autonomiaTotal.toFixed(0));
-
-      Alert.alert(
-        "Análise da IA Concluída",
-        `Baseado no seu ${marca} ${modelo} ${ano}, sua autonomia estimada é de ${autonomiaTotal.toFixed(0)} KM.`
-      );
-    } catch (e) {
-      console.log("Erro no processamento da IA:", e);
-    }
-  };
-
-  // 1. SPLASH
+  // RENDERS
   if (carregando) {
     return (
-      <ImageBackground source={require('./assets/fundo.png')} style={styles.containerSplash} resizeMode="cover">
+      <View style={styles.containerSplash}>
         <Image source={require('./assets/logo.png')} style={styles.logo} />
-      </ImageBackground>
+      </View>
     );
   }
 
-  // 3. Tela do perfil do carro
-  if (tela === 'perfilCarro') {
-    return (
-      <ImageBackground source={require('./assets/fundo.png')} style={styles.container} resizeMode="cover">
-        <View style={styles.overlay}>
-          <Text style={styles.tituloHeader}>Seu Veiculo</Text>
-
-          <View style={styles.card}>
-            <Text style={styles.label}>Dados do Carro</Text>
-
-            <TextInput
-              style={styles.input}
-              placeholder="Marca (Ex: Fiat)"
-              onChangeText={setMarca}
-              value={marca}
-            />
-
-            <TextInput
-              style={styles.input}
-              placeholder="Modelo (Ex: Uno)"
-              onChangeText={setModelo}
-              value={modelo}
-            />
-
-            <TextInput
-              style={styles.input}
-              placeholder="Ano (Ex: 2015)"
-              onChangeText={setAno}
-              value={ano}
-            />
-
-            <TextInput
-              style={styles.input}
-              placeholder="KM Atual(Ex: Km)"
-              onChangeText={setKm}
-              value={km}
-              keyboardType="numeric"
-            />
-
-            <TouchableOpacity style={styles.botao} onPress={salvarPerfilCarro}>
-              <Text style={styles.botaoTexto}>Concluir Perfil</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.link} onPress={() => setTela('login')}>
-              <Text style={styles.linkTexto}>Sair</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </ImageBackground>
-    )
-  };
-
-  // TELA 2: LOGIN OU REGISTRO
   if (tela === 'login' || tela === 'registro') {
     return (
       <ImageBackground source={require('./assets/fundo.png')} style={styles.container} resizeMode="cover">
         <View style={styles.overlay}>
           <Text style={styles.tituloHeader}>GasAnalysis</Text>
-
           <View style={styles.card}>
-            <Text style={styles.label}>{tela === 'login' ? 'Acesse sua conta' : 'Crie sua conta'}</Text>
-
-            <TextInput
-              style={styles.input}
-              placeholder="E-mail"
-              placeholderTextColor="#999"
-              onChangeText={setEmail}
-              value={email}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-
-            <TextInput
-              style={styles.input}
-              placeholder="Senha"
-              placeholderTextColor="#999"
-              secureTextEntry={true}
-              onChangeText={setSenha}
-              value={senha}
-            />
-
-            {tela === 'registro' && (
-              <TextInput
-                style={styles.input}
-                placeholder="Telefone (DDD + Número)"
-                placeholderTextColor="#999"
-                onChangeText={setTelefone}
-                value={telefone}
-                keyboardType="phone-pad"
-              />
-            )}
-
-            {tela === 'login' ? (
-              <>
-                <TouchableOpacity style={styles.botao} onPress={realizarLogin}>
-                  <Text style={styles.botaoTexto}>ENTRAR</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.link} onPress={() => setTela('registro')}>
-                  <Text style={styles.linkTexto}>Não tem conta? Crie aqui</Text>
-                </TouchableOpacity>
-              </>
-            ) : (
-              <>
-                <TouchableOpacity style={[styles.botao, { backgroundColor: '#002c0d' }]} onPress={salvarNovoUsuario}>
-                  <Text style={styles.botaoTexto}>REGISTRAR</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.link} onPress={() => setTela('login')}>
-                  <Text style={styles.linkTexto}>Já tenho conta. Voltar</Text>
-                </TouchableOpacity>
-              </>
-            )}
+            <TextInput style={styles.input} placeholder="E-mail" onChangeText={setEmail} value={email} />
+            <TextInput style={styles.input} placeholder="Senha" secureTextEntry onChangeText={setSenha} value={senha} />
+            {tela === 'registro' && <TextInput style={styles.input} placeholder="Telefone" onChangeText={setTelefone} value={telefone} />}
+            <TouchableOpacity style={styles.botao} onPress={tela === 'login' ? realizarLogin : salvarNovoUsuario}>
+              <Text style={styles.botaoTexto}>{tela === 'login' ? 'ENTRAR' : 'CRIAR CONTA'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setTela(tela === 'login' ? 'registro' : 'login')}>
+              <Text style={styles.linkTexto}>{tela === 'login' ? 'Criar uma conta' : 'Já tenho conta'}</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </ImageBackground>
     );
   }
 
-  if (tela === 'dashboard') {
+  if (tela === 'perfilCarro') {
     return (
-      <View style={styles.containerDashboard}>
-
-        {/* PARTE DE CIMA: O PAINEL (Preto/Grafite estilo carro) */}
-        {/* PARTE DE CIMA: O PAINEL INTERATIVO */}
-        <View style={styles.painelSuperior}>
-          <Text style={styles.textoPainelSub}>SIMULADOR DE MISTURA (IA)</Text>
-
-          <View style={styles.painelCentral}>
-
-            {/* Lado Esquerdo: Input Gasolina */}
-            <View style={styles.indicadorLateral}>
-              <Text style={styles.emoji}>⛽</Text>
-              <TextInput
-                style={styles.inputPainel}
-                placeholder="0"
-                placeholderTextColor="#666"
-                keyboardType="decimal-pad" // Melhor para números com ponto no Android
-                onChangeText={(val) => setLitrosGasolinaNoTanque(val.replace(',', '.'))} // Troca vírgula por ponto
-                value={String(litrosGasolinaNoTanque)}
-              />
-              <Text style={styles.labelLateral}>LITROS GAS</Text>
-            </View>
-
-            {/* Centro: KM e Botão de Calcular */}
-            <View style={styles.colunaCentral}>
-              <View style={styles.circuloKM}>
-                <Text style={styles.numeroKM}>{autonomiaIA}</Text>
-                <Text style={styles.unidadeKM}>KM</Text>
-              </View>
-
-              {/* Botão de Calcular logo abaixo do Círculo */}
-              <TouchableOpacity
-                style={styles.botaoCalcularIA}
-                onPress={() => consultarIAAutomotiva(
-                  parseFloat(litrosGasolinaNoTanque) || 0,
-                  parseFloat(litrosAlcoolNoTanque) || 0,
-                  km, marca, modelo, ano
-                )}
-              >
-                <Text style={styles.botaoCalcularTexto}>CONSULTAR GEMINI IA</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Lado Direito: Input Álcool */}
-            <View style={styles.indicadorLateral}>
-              <Text style={styles.emoji}>🌿</Text>
-              <TextInput
-                style={styles.inputPainel}
-                placeholder="0"
-                placeholderTextColor="#666"
-                keyboardType="decimal-pad"
-                onChangeText={(val) => setLitrosAlcoolNoTanque(val.replace(',', '.'))}
-                value={String(litrosAlcoolNoTanque)}
-              />
-              <Text style={styles.labelLateral}>LITROS ALC</Text>
-            </View>
-          </View>
-
-          <Text style={styles.textoIA}>A IA está analisando seu {modelo} {ano}...</Text>
-        </View>
-
-        {/* PARTE DE BAIXO: INTERAÇÃO (Fundo Branco/Cinza claro) */}
-        <View style={styles.consoleInferior}>
-          <View style={styles.infoCarro}>
-            <Text style={styles.nomeCarro}>{marca} {modelo}</Text>
-            <Text style={styles.kmCarro}>Hodômetro: {km} KM</Text>
-          </View>
-
-          <TouchableOpacity style={styles.botaoAcao} onPress={() => setTela('abastecer')}>
-            <Text style={styles.botaoAcaoTexto}>⛽ NOVO ABASTECIMENTO</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={[styles.botaoAcao, { backgroundColor: '#2a52be', marginTop: 15 }]}>
-            <Text style={styles.botaoAcaoTexto}>🤖 PERGUNTAR À IA</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.linkSair} onPress={() => setTela('login')}>
-            <Text style={styles.linkSairTexto}>Sair da Conta</Text>
-          </TouchableOpacity>
-        </View>
-
+      <View style={[styles.container, { backgroundColor: '#1a1a1a', justifyContent: 'center', padding: 20 }]}>
+        <Text style={styles.label}>Dados do Veículo</Text>
+        <TextInput style={styles.input} placeholder="Marca" onChangeText={setMarca} value={marca} />
+        <TextInput style={styles.input} placeholder="Modelo" onChangeText={setModelo} value={modelo} />
+        <TextInput style={styles.input} placeholder="Ano" onChangeText={setAno} value={ano} />
+        <TextInput style={styles.input} placeholder="KM" onChangeText={setKm} value={km} keyboardType="numeric" />
+        <TouchableOpacity style={styles.botao} onPress={salvarPerfilCarro}>
+          <Text style={styles.botaoTexto}>SALVAR PERFIL</Text>
+        </TouchableOpacity>
       </View>
+    );
+  }
+
+  if (tela === 'dashboard') {
+    const totalLitros = (parseFloat(litrosGasolinaNoTanque) || 0) + (parseFloat(litrosAlcoolNoTanque) || 0);
+    const custoEstimado = ((parseFloat(litrosGasolinaNoTanque) || 0) * 5.8 + (parseFloat(litrosAlcoolNoTanque) || 0) * 3.9);
+
+    return (
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        <View style={styles.containerDashboard}>
+          <View style={styles.topoInfo}>
+            <View style={styles.itemTopo}>
+              <Text style={styles.labelTopo}>MOTOR</Text>
+              <Text style={styles.valorTopo}>OTIMIZADO</Text>
+            </View>
+            <View style={styles.itemTopo}>
+              <Text style={styles.labelTopo}>EFICIÊNCIA</Text>
+              <Text style={styles.valorTopo}>{autonomiaIA > 0 ? "88%" : "0%"}</Text>
+            </View>
+          </View>
+
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+            <View style={styles.painelSuperior}>
+              <View style={styles.painelCentral}>
+                <View style={styles.indicadorLateral}>
+                  <Text style={styles.emoji}>⛽</Text>
+                  <TextInput style={styles.inputPainel} keyboardType="decimal-pad" onChangeText={v => setLitrosGasolinaNoTanque(v)} />
+                  <Text style={styles.labelLateral}>GAS</Text>
+                </View>
+                <View style={styles.colunaCentral}>
+                  <View style={styles.circuloKM}>
+                    <Text style={styles.numeroKM}>{autonomiaIA}</Text>
+                    <Text style={styles.unidadeKM}>KM</Text>
+                  </View>
+                  <TouchableOpacity style={styles.botaoCalcularIA} onPress={() => consultarIAAutomotiva(litrosGasolinaNoTanque, litrosAlcoolNoTanque, km, marca, modelo, ano)}>
+                    <Text style={styles.botaoCalcularTexto}>CALCULAR</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.indicadorLateral}>
+                  <Text style={styles.emoji}>🌿</Text>
+                  <TextInput style={styles.inputPainel} keyboardType="decimal-pad" onChangeText={v => setLitrosAlcoolNoTanque(v)} />
+                  <Text style={styles.labelLateral}>ALC</Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.consoleInferior}>
+              <Text style={styles.sessaoTitulo}>PERFORMANCE REAL</Text>
+              <View style={styles.linhaInfoReal}>
+                <Text style={styles.labelReal}>MISTURA</Text>
+                <Text style={styles.valorReal}>{totalLitros > 0 ? `${((litrosGasolinaNoTanque / totalLitros) * 100).toFixed(0)}%G / ${((litrosAlcoolNoTanque / totalLitros) * 100).toFixed(0)}%A` : "0/0"}</Text>
+              </View>
+              <View style={styles.linhaInfoReal}>
+                <Text style={styles.labelReal}>CUSTO TOTAL</Text>
+                <Text style={styles.valorReal}>R$ {custoEstimado.toFixed(2)}</Text>
+              </View>
+              <View style={styles.cardInfoGrande}>
+                <Text style={styles.tituloCard}>EFICIÊNCIA IA</Text>
+                <View style={styles.barraProgressoFundo}>
+                  <View style={[styles.barraProgressoVerde, { width: autonomiaIA > 0 ? '85%' : '0%' }]} />
+                </View>
+                <Text style={styles.subtextoCard}>Analise baseada no {modelo} {ano}.</Text>
+              </View>
+              <View style={styles.linhaCards}>
+                <View style={styles.miniCard}><Text style={styles.miniEmoji}>🌡️</Text><Text style={styles.miniValor}>92°C</Text></View>
+                <View style={styles.miniCard}><Text style={styles.miniEmoji}>⚙️</Text><Text style={styles.miniValor}>Bom</Text></View>
+                <View style={styles.miniCard}><Text style={styles.miniEmoji}>🔋</Text><Text style={styles.miniValor}>13.8V</Text></View>
+              </View>
+            </View>
+          </ScrollView>
+
+          <View style={styles.navBar}>
+            <TouchableOpacity style={styles.navItem} onPress={() => setTela('perfilCarro')}><Text style={styles.navEmoji}>⚙️</Text><Text style={styles.navText}>Config</Text></TouchableOpacity>
+            <TouchableOpacity style={[styles.navItem, styles.navItemActive]}><Text style={styles.navEmoji}>🏠</Text><Text style={[styles.navText, { color: '#fff' }]}>Início</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => Alert.alert("Mapa", "GPS Offline")}><Text style={styles.navEmoji}>📍</Text><Text style={styles.navText}>Mapa</Text></TouchableOpacity>
+          </View>
+        </View>
+      </TouchableWithoutFeedback>
     );
   }
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  containerSplash: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#34a253'
-  },
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  tituloHeader: {
-    fontSize: 40,
-    color: '#fff',
-    fontWeight: 'bold',
-    marginBottom: 80,
-  },
-  linkSair: {
-    marginTop: 20,
-    alignItems: 'center',
-  },
-  linkSairTexto: {
-    color: '#cc0000',
-    fontWeight: 'bold',
-  },
-  card: {
-    width: '100%',
-    height: '60%',
-    backgroundColor: '#fff',
-    borderRadius: 20,
-    padding: 30,
-    alignItems: 'center',
-
-  },
-  label: {
-    fontSize: 20,
-    color: '#333',
-    marginBottom: 20,
-    fontWeight: 'bold',
-  },
-  input: {
-    width: '100%',
-    height: 55,
-    backgroundColor: '#f2f2f2',
-    borderRadius: 12,
-    paddingHorizontal: 15,
-    marginBottom: 15,
-    fontSize: 16,
-  },
-  botao: {
-    width: '100%',
-    backgroundColor: '#34a253',
-    height: 55,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 10,
-  },
-  botaoTexto: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  link: { marginTop: 20 },
-  linkTexto: { color: '#34a253', fontWeight: '600' },
-  tituloSplash: {
-    fontSize: 32,
-    color: '#fff',
-    fontWeight: 'bold',
-    marginTop: 10
-  },
-  logo: { width: 200, height: 200, resizeMode: 'contain' },
-
-  containerDashboard: {
-    flex: 1,
-    backgroundColor: '#1a1a1a', // Fundo escuro geral
-  },
-  painelSuperior: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: 40,
-    backgroundColor: '#222',
-    borderBottomLeftRadius: 40,
-    borderBottomRightRadius: 40,
-    elevation: 15,
-  },
-  painelCentral: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    width: '100%',
-    marginVertical: 20,
-  },
-  circuloKM: {
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-    borderWidth: 8,
-    borderColor: '#34a253',
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#1a1a1a',
-  },
-  numeroKM: {
-    fontSize: 50,
-    color: '#fff',
-    fontWeight: 'bold',
-  },
-  unidadeKM: {
-    color: '#34a253',
-    fontWeight: 'bold',
-  },
-  indicadorLateral: {
-    alignItems: 'center',
-  },
-  valorLateral: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  labelLateral: {
-    color: '#666',
-    fontSize: 12,
-  },
-  consoleInferior: {
-    flex: 1.5,
-    backgroundColor: '#f5f5f5',
-    padding: 30,
-    marginTop: -20,
-    zIndex: -1,
-  },
-  infoCarro: {
-    marginBottom: 30,
-    alignItems: 'center',
-  },
-  nomeCarro: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#333',
-  },
-  kmCarro: {
-    color: '#888',
-  },
-  botaoAcao: {
-    backgroundColor: '#34a253',
-    padding: 18,
-    borderRadius: 15,
-    alignItems: 'center',
-    elevation: 5,
-  },
-  botaoAcaoTexto: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  textoIA: {
-    color: '#34a253',
-    fontStyle: 'italic',
-    marginBottom: 20,
-  },
-  inputPainel: {
-    backgroundColor: '#1a1a1a',
-    color: '#fff',
-    fontSize: 22,
-    fontWeight: 'bold',
-    textAlign: 'center',
-    width: 60,
-    height: 50,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#34a253',
-    marginVertical: 5,
-  },
-  colunaCentral: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  botaoCalcularIA: {
-    backgroundColor: '#34a253',
-    paddingVertical: 8,
-    paddingHorizontal: 15,
-    borderRadius: 20,
-    marginTop: 10,
-    elevation: 5,
-    borderWidth: 1,
-    borderColor: '#fff',
-  },
-  botaoCalcularTexto: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-
+  containerSplash: { 
+    flex: 1, 
+    justifyContent: 'center', 
+    alignItems: 'center', 
+    backgroundColor: '#34a253' },
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end', alignItems: 'center' },
+  tituloHeader: { fontSize: isShortScreen ? 28 : 32, color: '#fff', fontWeight: 'bold', marginBottom: isShortScreen ? 40 : 60 },
+  logo: { width: 180, height: 180, resizeMode: 'contain' },
+  card: { width: '100%', height: '65%', backgroundColor: '#fff', borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 25, alignItems: 'center' },
+  label: { fontSize: 18, color: '#fff', marginBottom: 15, fontWeight: 'bold' },
+  input: { width: '100%', height: 50, backgroundColor: '#f2f2f2', borderRadius: 12, paddingHorizontal: 15, marginBottom: 12, fontSize: 16 },
+  botao: { width: '100%', backgroundColor: '#34a253', height: 50, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 10 },
+  botaoTexto: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  linkTexto: { color: '#34a253', fontWeight: '600', marginTop: 15 },
+  containerDashboard: { flex: 1, backgroundColor: '#1a1a1a' },
+  topoInfo: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 25, paddingTop: Platform.OS === 'ios' ? 50 : (isShortScreen ? 25 : 35), backgroundColor: '#222', paddingBottom: 15 },
+  labelTopo: { color: '#34a253', fontSize: 9, fontWeight: 'bold' },
+  valorTopo: { color: '#fff', fontSize: 12 },
+  painelSuperior: { paddingVertical: isShortScreen ? 12 : 25, alignItems: 'center', backgroundColor: '#222', borderBottomLeftRadius: 35, borderBottomRightRadius: 35 },
+  textoPainelSub: { color: '#888', fontSize: 11, marginBottom: 10 },
+  painelCentral: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', width: '100%' },
+  circuloKM: { width: isShortScreen ? 100 : 130, height: isShortScreen ? 100 : 130, borderRadius: 65, borderWidth: 6, borderColor: '#34a253', justifyContent: 'center', alignItems: 'center', backgroundColor: '#111' },
+  numeroKM: { fontSize: isShortScreen ? 35 : 42, color: '#fff', fontWeight: 'bold' },
+  unidadeKM: { color: '#34a253', fontWeight: 'bold', fontSize: 12 },
+  indicadorLateral: { alignItems: 'center', width: 70 },
+  emoji: { fontSize: 20 },
+  inputPainel: { backgroundColor: '#111', color: '#fff', fontSize: 18, fontWeight: 'bold', textAlign: 'center', width: 55, height: 45, borderRadius: 10, borderWidth: 1, borderColor: '#34a253' },
+  labelLateral: { color: '#666', fontSize: 9, marginTop: 5 },
+  botaoCalcularIA: { backgroundColor: '#34a253', paddingVertical: 6, paddingHorizontal: 15, borderRadius: 20, marginTop: 10 },
+  botaoCalcularTexto: { color: '#fff', fontSize: 10, fontWeight: 'bold' },
+  consoleInferior: { flex: 1, padding: 20 },
+  sessaoTitulo: { color: '#34a253', fontSize: 10, fontWeight: 'bold', marginBottom: 15, textAlign: 'center' },
+  linhaInfoReal: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: isShortScreen ? 10 : 15, borderBottomWidth: 1, borderBottomColor: '#222' },
+  labelReal: { color: '#888', fontSize: 11 },
+  valorReal: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  cardInfoGrande: { backgroundColor: '#222', borderRadius: 15, padding: 15, marginVertical: 15, borderLeftWidth: 4, borderLeftColor: '#34a253' },
+  tituloCard: { color: '#888', fontSize: 10, marginBottom: 5 },
+  barraProgressoFundo: { height: 8, backgroundColor: '#333', borderRadius: 4, marginBottom: 8 },
+  barraProgressoVerde: { height: '100%', backgroundColor: '#34a253', borderRadius: 4 },
+  subtextoCard: { color: '#666', fontSize: 11 },
+  linhaCards: { flexDirection: 'row', justifyContent: 'space-between' },
+  miniCard: { backgroundColor: '#222', width: '31%', borderRadius: 12, padding: 10, alignItems: 'center' },
+  miniEmoji: { fontSize: 16 },
+  miniValor: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
+  navBar: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', height: isShortScreen ? 65 : 75, backgroundColor: '#1a1a1a', borderTopWidth: 1, borderTopColor: '#333', justifyContent: 'space-around', alignItems: 'center', paddingBottom: Platform.OS === 'ios' ? 20 : 5 },
+  navItem: { alignItems: 'center', flex: 1 },
+  navItemActive: { backgroundColor: '#34a253', borderRadius: 20, width: 60, height: 60, marginTop: -30, elevation: 8, borderWidth: 4, borderColor: '#1a1a1a', justifyContent: 'center' },
+  navEmoji: { fontSize: 18 },
+  navText: { color: '#666', fontSize: 10 },
 });
